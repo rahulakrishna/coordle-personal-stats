@@ -119,6 +119,7 @@ export default function Home() {
                 dataPoints={stats.winStats.dataPoints}
                 monkAvgPPR={stats.winStats.monkAvgPPR}
                 sushiAvgPPR={stats.winStats.sushiAvgPPR}
+                roundsRemaining={stats.winStats.roundsRemaining}
               />
             </div>
 

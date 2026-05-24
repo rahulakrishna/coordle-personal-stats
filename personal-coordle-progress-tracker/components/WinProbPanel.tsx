@@ -12,6 +12,7 @@ interface Props {
   dataPoints: number;
   monkAvgPPR: number | null;
   sushiAvgPPR: number | null;
+  roundsRemaining: number;
 }
 
 const BARS = [
@@ -20,11 +21,64 @@ const BARS = [
   { key: "pathiri" as const, label: "pathiri", sub: null, barColor: "bg-zinc-600" },
 ];
 
-export function WinProbPanel({ simulation, dataPoints, monkAvgPPR, sushiAvgPPR }: Props) {
-  const monkIsTrailing =
-    monkAvgPPR !== null && sushiAvgPPR !== null && monkAvgPPR < sushiAvgPPR;
-  const pprGap =
-    monkAvgPPR !== null && sushiAvgPPR !== null ? sushiAvgPPR - monkAvgPPR : null;
+function buildExplanation(
+  simulation: SimResult,
+  monkAvgPPR: number | null,
+  sushiAvgPPR: number | null,
+  roundsRemaining: number
+): { title: string; body: React.ReactNode } {
+  const { monkWinPct, sushiWinPct, pathiriWinPct } = simulation;
+  const leader = monkWinPct >= sushiWinPct && monkWinPct >= pathiriWinPct ? "monk"
+    : sushiWinPct >= pathiriWinPct ? "sushi" : "pathiri";
+  const pprGap = monkAvgPPR !== null && sushiAvgPPR !== null ? sushiAvgPPR - monkAvgPPR : null;
+
+  if (leader === "monk") {
+    return {
+      title: `Why is monk at ${monkWinPct}%?`,
+      body: pprGap !== null && pprGap < 0 ? (
+        <>
+          Monk is gaining <span className="text-zinc-300 font-mono">{Math.abs(pprGap).toFixed(2)}</span> more
+          pts/round than sushi. Over <span className="text-zinc-300 font-mono">{roundsRemaining}</span> rounds
+          that lead compounds, giving monk a strong projected finish.
+        </>
+      ) : (
+        <>
+          Based on current trajectory, monk is projected to outscore both opponents across the
+          remaining <span className="text-zinc-300 font-mono">{roundsRemaining}</span> rounds.
+        </>
+      ),
+    };
+  }
+
+  if (pprGap !== null && pprGap > 0.5) {
+    return {
+      title: `Why is monk at ${monkWinPct}%?`,
+      body: (
+        <>
+          Sushi is gaining <span className="text-zinc-300 font-mono">{pprGap.toFixed(2)}</span> more pts/round
+          than monk historically. Over <span className="text-zinc-300 font-mono">{roundsRemaining}</span> rounds
+          this compounds into a gap that variance struggles to bridge — hence the lower odds. To improve,
+          monk needs to play more games per day or score higher per game.
+        </>
+      ),
+    };
+  }
+
+  return {
+    title: `Why is monk at ${monkWinPct}%?`,
+    body: (
+      <>
+        The race is close. With <span className="text-zinc-300 font-mono">{roundsRemaining}</span> rounds
+        left, small swings in daily performance can shift the outcome significantly in either direction.
+      </>
+    ),
+  };
+}
+
+export function WinProbPanel({ simulation, dataPoints, monkAvgPPR, sushiAvgPPR, roundsRemaining }: Props) {
+  const explanation = simulation
+    ? buildExplanation(simulation, monkAvgPPR, sushiAvgPPR, roundsRemaining)
+    : null;
 
   return (
     <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6 flex flex-col">
@@ -58,16 +112,10 @@ export function WinProbPanel({ simulation, dataPoints, monkAvgPPR, sushiAvgPPR }
             })}
           </div>
 
-          {/* Explanation when monk is near 0% */}
-          {monkIsTrailing && pprGap !== null && pprGap > 0.5 && (
+          {explanation && (
             <div className="mt-5 rounded-lg bg-zinc-800/50 border border-zinc-700/40 px-4 py-3 space-y-1.5">
-              <p className="text-xs text-zinc-400 font-medium">Why is monk near 0%?</p>
-              <p className="text-xs text-zinc-500 leading-relaxed">
-                Sushi is gaining <span className="text-zinc-300 font-mono">{pprGap.toFixed(2)}</span> more pts/round than
-                monk historically. Over {">"}200 rounds, this compounds into a gap too large for variance to bridge.
-                The simulation accounts for <span className="text-zinc-300">actual rounds played</span> — to shift
-                this number, monk needs to play more games per day or score higher per game.
-              </p>
+              <p className="text-xs text-zinc-400 font-medium">{explanation.title}</p>
+              <p className="text-xs text-zinc-500 leading-relaxed">{explanation.body}</p>
             </div>
           )}
 

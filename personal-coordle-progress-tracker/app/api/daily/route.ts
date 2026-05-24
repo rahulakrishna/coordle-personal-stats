@@ -11,8 +11,8 @@ export interface DayRecord {
   dayWinner: "monk" | "sushi" | "pathiri" | null;
 }
 
-export function GET() {
-  const entries = getAllEntries();
+export async function GET() {
+  const entries = await getAllEntries();
 
   const byDate = new Map<string, ScoreEntry[]>();
   for (const entry of entries) {

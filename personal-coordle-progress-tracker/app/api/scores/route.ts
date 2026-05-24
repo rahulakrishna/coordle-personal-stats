@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAllEntries, getLatestEntry, insertEntry } from "@/lib/db";
 
-export function GET() {
-  const entries = getAllEntries();
-  const latest = getLatestEntry();
+export async function GET() {
+  const entries = await getAllEntries();
+  const latest = await getLatestEntry();
   return NextResponse.json({ entries, latest });
 }
 
@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid scores" }, { status: 400 });
   }
 
-  const latest = getLatestEntry();
+  const latest = await getLatestEntry();
   if (latest) {
     if (monk_score < latest.monk_score || sushi_score < latest.sushi_score || pathiri_score < latest.pathiri_score) {
       return NextResponse.json(
@@ -32,6 +32,6 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const entry = insertEntry(monk_score, sushi_score, pathiri_score, note);
+  const entry = await insertEntry(monk_score, sushi_score, pathiri_score, note);
   return NextResponse.json({ entry }, { status: 201 });
 }

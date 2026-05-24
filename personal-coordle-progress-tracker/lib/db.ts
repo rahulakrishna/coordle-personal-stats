@@ -1,15 +1,21 @@
-import Database from "better-sqlite3";
-import path from "path";
+import { createClient, type Client } from "@libsql/client";
 
-const DB_PATH = path.join(process.cwd(), "data", "coordle.db");
+let _client: Client | null = null;
+let _tableReady = false;
 
-let db: Database.Database | null = null;
+function getClient(): Client {
+  if (!_client) {
+    const url = process.env.TURSO_DATABASE_URL ?? "file:data/coordle.db";
+    const authToken = process.env.TURSO_AUTH_TOKEN;
+    _client = createClient({ url, authToken });
+  }
+  return _client;
+}
 
-function getDb(): Database.Database {
-  if (!db) {
-    db = new Database(DB_PATH);
-    db.pragma("journal_mode = WAL");
-    db.exec(`
+async function getDb(): Promise<Client> {
+  const client = getClient();
+  if (!_tableReady) {
+    await client.execute(`
       CREATE TABLE IF NOT EXISTS score_entries (
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
         recorded_at   TEXT NOT NULL,
@@ -19,8 +25,9 @@ function getDb(): Database.Database {
         note          TEXT
       )
     `);
+    _tableReady = true;
   }
-  return db;
+  return client;
 }
 
 export interface ScoreEntry {
@@ -32,53 +39,79 @@ export interface ScoreEntry {
   note: string | null;
 }
 
-export function insertEntry(
+type Row = Record<string, string | number | bigint | ArrayBuffer | null>;
+
+function rowToEntry(row: Row): ScoreEntry {
+  return {
+    id: Number(row.id),
+    recorded_at: row.recorded_at as string,
+    monk_score: Number(row.monk_score),
+    sushi_score: Number(row.sushi_score),
+    pathiri_score: Number(row.pathiri_score),
+    note: (row.note as string | null) ?? null,
+  };
+}
+
+export async function insertEntry(
   monk_score: number,
   sushi_score: number,
   pathiri_score: number,
   note?: string
-): ScoreEntry {
-  const d = getDb();
+): Promise<ScoreEntry> {
+  const client = await getDb();
   const recorded_at = new Date().toISOString();
-  const stmt = d.prepare(`
-    INSERT INTO score_entries (recorded_at, monk_score, sushi_score, pathiri_score, note)
-    VALUES (?, ?, ?, ?, ?)
-  `);
-  const result = stmt.run(recorded_at, monk_score, sushi_score, pathiri_score, note ?? null);
-  return { id: result.lastInsertRowid as number, recorded_at, monk_score, sushi_score, pathiri_score, note: note ?? null };
+  const result = await client.execute({
+    sql: `INSERT INTO score_entries (recorded_at, monk_score, sushi_score, pathiri_score, note) VALUES (?, ?, ?, ?, ?)`,
+    args: [recorded_at, monk_score, sushi_score, pathiri_score, note ?? null],
+  });
+  return { id: Number(result.lastInsertRowid), recorded_at, monk_score, sushi_score, pathiri_score, note: note ?? null };
 }
 
-export function getAllEntries(): ScoreEntry[] {
-  const d = getDb();
-  return d.prepare("SELECT * FROM score_entries ORDER BY recorded_at ASC").all() as ScoreEntry[];
+export async function getAllEntries(): Promise<ScoreEntry[]> {
+  const client = await getDb();
+  const result = await client.execute("SELECT * FROM score_entries ORDER BY recorded_at ASC");
+  return result.rows.map((r) => rowToEntry(r as Row));
 }
 
-export function getLatestEntry(): ScoreEntry | null {
-  const d = getDb();
-  return (d.prepare("SELECT * FROM score_entries ORDER BY recorded_at DESC LIMIT 1").get() as ScoreEntry) ?? null;
+export async function getLatestEntry(): Promise<ScoreEntry | null> {
+  const client = await getDb();
+  const result = await client.execute("SELECT * FROM score_entries ORDER BY recorded_at DESC LIMIT 1");
+  return result.rows.length > 0 ? rowToEntry(result.rows[0] as Row) : null;
 }
 
-export function getRecentEntries(limit: number): ScoreEntry[] {
-  const d = getDb();
-  return d.prepare("SELECT * FROM score_entries ORDER BY recorded_at DESC LIMIT ?").all(limit) as ScoreEntry[];
+export async function getRecentEntries(limit: number): Promise<ScoreEntry[]> {
+  const client = await getDb();
+  const result = await client.execute({
+    sql: "SELECT * FROM score_entries ORDER BY recorded_at DESC LIMIT ?",
+    args: [limit],
+  });
+  return result.rows.map((r) => rowToEntry(r as Row));
 }
 
-export function updateEntry(
+export async function updateEntry(
   id: number,
   monk_score: number,
   sushi_score: number,
   pathiri_score: number,
   note: string | null
-): ScoreEntry | null {
-  const d = getDb();
-  d.prepare(`
-    UPDATE score_entries SET monk_score = ?, sushi_score = ?, pathiri_score = ?, note = ? WHERE id = ?
-  `).run(monk_score, sushi_score, pathiri_score, note, id);
-  return (d.prepare("SELECT * FROM score_entries WHERE id = ?").get(id) as ScoreEntry) ?? null;
+): Promise<ScoreEntry | null> {
+  const client = await getDb();
+  await client.execute({
+    sql: `UPDATE score_entries SET monk_score = ?, sushi_score = ?, pathiri_score = ?, note = ? WHERE id = ?`,
+    args: [monk_score, sushi_score, pathiri_score, note, id],
+  });
+  const result = await client.execute({
+    sql: "SELECT * FROM score_entries WHERE id = ?",
+    args: [id],
+  });
+  return result.rows.length > 0 ? rowToEntry(result.rows[0] as Row) : null;
 }
 
-export function deleteEntry(id: number): boolean {
-  const d = getDb();
-  const result = d.prepare("DELETE FROM score_entries WHERE id = ?").run(id);
-  return result.changes > 0;
+export async function deleteEntry(id: number): Promise<boolean> {
+  const client = await getDb();
+  const result = await client.execute({
+    sql: "DELETE FROM score_entries WHERE id = ?",
+    args: [id],
+  });
+  return result.rowsAffected > 0;
 }

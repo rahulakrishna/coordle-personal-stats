@@ -4,9 +4,9 @@ import { computeDailyDeltas, computeWinStats } from "@/lib/stats";
 import { simulateWinProbability } from "@/lib/montecarlo";
 import { getRoundsRemaining } from "@/lib/constants";
 
-export function GET() {
-  const entries = getAllEntries();
-  const latest = getLatestEntry();
+export async function GET() {
+  const entries = await getAllEntries();
+  const latest = await getLatestEntry();
 
   const current = latest
     ? { monk: latest.monk_score, sushi: latest.sushi_score, pathiri: latest.pathiri_score }
